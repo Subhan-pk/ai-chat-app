@@ -1,0 +1,1 @@
+import{D as e,_ as t,n,w as r}from"./helpers-E1HBG5dI.js";var i=e(r(),1),a=t(),o=(0,i.memo)(function({variant:e=`primary`,size:t=`md`,className:r,children:i,...o}){return(0,a.jsx)(`button`,{type:`button`,className:n(`btn`,`btn--${e}`,`btn--${t}`,r),...o,children:i})});export{o as t};
