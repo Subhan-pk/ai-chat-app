@@ -9,6 +9,8 @@ export const STORAGE_KEYS = {
 
 export const AI_MODELS = [
   { id: 'nova-pro', name: 'Nova Pro', provider: 'Mock', badge: 'Default' },
+  { id: 'grok', name: 'Grok', provider: 'xAI', badge: 'Needs credits' },
+  { id: 'groq-llama', name: 'Llama 3.1 8B', provider: 'Groq', badge: 'Needs key' },
   { id: 'gpt-4o', name: 'GPT-4o', provider: 'OpenAI', badge: 'Soon' },
   { id: 'claude-sonnet', name: 'Claude Sonnet', provider: 'Anthropic', badge: 'Soon' },
   { id: 'gemini-pro', name: 'Gemini Pro', provider: 'Google', badge: 'Soon' },

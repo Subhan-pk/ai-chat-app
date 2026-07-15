@@ -148,11 +148,115 @@ const mockAdapter = {
 /** Placeholder adapters — wire real SDK calls here later. */
 const notImplementedAdapter = (provider) => ({
   async send() {
-    throw new Error(`${provider} integration is coming soon. Switch to Nova Pro to chat.`);
+    throw new Error(`${provider} integration is coming soon. Switch to another model to chat.`);
   },
 });
 
+const SYSTEM_PROMPT =
+  'You are NovaChat, a helpful and concise AI assistant embedded in a portfolio demo app. ' +
+  'Format code using fenced markdown code blocks with a language tag. Keep answers focused and well-structured.';
+
+/**
+ * Shared streaming client for OpenAI-compatible chat completion endpoints
+ * (Groq, xAI, and most other providers all speak this same SSE format).
+ */
+async function streamOpenAICompatible({ url, apiKey, model, messages, signal, onToken, maxTokens = 800 }) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...messages],
+      stream: true,
+      temperature: 0.7,
+      max_tokens: maxTokens,
+    }),
+    signal,
+  });
+
+  if (!response.ok) {
+    if (response.status === 429) {
+      throw new Error("We've hit the API rate limit. Please wait a moment and try again.");
+    }
+    const body = await response.text().catch(() => '');
+    throw new Error(`Request failed (${response.status}): ${body.slice(0, 200) || response.statusText}`);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  let buffer = '';
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) continue;
+      const data = trimmed.slice(5).trim();
+      if (data === '[DONE]') continue;
+      try {
+        const delta = JSON.parse(data).choices?.[0]?.delta?.content;
+        if (delta) {
+          text += delta;
+          onToken?.(text);
+        }
+      } catch {
+        // Skip malformed SSE chunks (partial JSON at a stream boundary).
+      }
+    }
+  }
+
+  return text;
+}
+
+const GROQ_API_KEY = import.meta.env.VITE_GROQ_API_KEY;
+const XAI_API_KEY = import.meta.env.VITE_XAI_API_KEY;
+
+/** Groq — free-tier, no billing on file. Key ships in the client bundle for this static demo. */
+const groqAdapter = {
+  send(opts) {
+    if (!GROQ_API_KEY) throw new Error('No Groq API key configured. Add VITE_GROQ_API_KEY and rebuild.');
+    return streamOpenAICompatible({
+      ...opts,
+      url: 'https://api.groq.com/openai/v1/chat/completions',
+      apiKey: GROQ_API_KEY,
+      model: 'llama-3.1-8b-instant',
+      maxTokens: 1024,
+    });
+  },
+};
+
+/**
+ * xAI (Grok) — prepaid/billed credits. Key ships in the client bundle for this static demo.
+ * The "latest" model alias returned "Model not found" on this account; GET /v1/models
+ * couldn't be checked either (account had no credits/license yet). Verify the correct
+ * model id at https://console.x.ai once the account is funded, then update `model` below.
+ */
+const xaiAdapter = {
+  send(opts) {
+    if (!XAI_API_KEY) throw new Error('No xAI API key configured. Add VITE_XAI_API_KEY and rebuild.');
+    return streamOpenAICompatible({
+      ...opts,
+      url: 'https://api.x.ai/v1/chat/completions',
+      apiKey: XAI_API_KEY,
+      model: 'grok-3-mini',
+      maxTokens: 600, // capped to bound cost per request on a billed key
+    });
+  },
+};
+
 const ADAPTERS = {
+  grok: xaiAdapter,
+  'groq-llama': groqAdapter,
   'nova-pro': mockAdapter,
   'gpt-4o': notImplementedAdapter('OpenAI'),
   'claude-sonnet': notImplementedAdapter('Claude'),
